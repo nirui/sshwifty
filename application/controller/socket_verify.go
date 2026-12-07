@@ -19,6 +19,7 @@ package controller
 
 import (
 	"crypto/hmac"
+	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -134,11 +135,19 @@ func (s socketVerification) Get(
 	hd := w.Header()
 	key := r.Header.Get("X-Key")
 	if len(key) <= 0 {
-		hd.Add("X-Key", base64.StdEncoding.EncodeToString(s.mixerKey(r)))
 		if len(s.commonCfg.SharedKey) <= 0 {
+			hd.Add("X-Key", base64.StdEncoding.EncodeToString(s.mixerKey(r)))
 			s.setServerConfigRespond(&hd, w)
 			return nil
 		}
+		// Do not reveal a SharedKey derived value before authentication,
+		// it would allow offline guessing of the SharedKey. The client
+		// only needs a non-empty placeholder at this stage
+		placeholder := make([]byte, 64)
+		if _, rErr := rand.Read(placeholder); rErr != nil {
+			return ErrSocketUnableToGenerateKey
+		}
+		hd.Add("X-Key", base64.StdEncoding.EncodeToString(placeholder))
 		return ErrSocketInvalidAuthKey
 	}
 	if len(key) > 64 {
