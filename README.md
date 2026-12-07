@@ -536,7 +536,7 @@ computer console.
 
 - Thanks to [Ryan Fortner](https://github.com/ryanfortner) for the grammar fix
 - Thanks to [Tweak](https://github.com/Tweak4141) for the grammar fix
-- Thanks to [CJendantix](https://github.com/CJendantix) for the grammar and typo 
+- Thanks to [CJendantix](https://github.com/CJendantix) for the grammar and typo
   fix
 - Thanks to [ZStrikeGit](https://github.com/ZStrikeGit) for the grammar and 
   formatting fixes
@@ -547,6 +547,9 @@ computer console.
   critical bugs are discovered by him in the process. These bugs are addressed
   in commit e0846a7b1a, 4569345861, e569e58e6c and 984d0193b1 following his
   discovery.
+- Thanks to [Peter Wilfahrt](https://github.com/p-w) [pw.is](https://pw.is) for
+  discovering and fixing the bug (#213) that could let to the leaking of
+  Sshwifty login password to unauthenticated actors
 
 ## License
 

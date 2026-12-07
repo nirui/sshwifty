@@ -18,8 +18,6 @@
 package controller
 
 import (
-	"crypto/hmac"
-	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -105,20 +103,6 @@ func (s socketVerification) accessAllowedMethods() string {
 	return "GET"
 }
 
-func (s socketVerification) authKey(r *http.Request) []byte {
-	timeMixer := strconv.FormatInt(time.Now().Unix()/100, 10)
-	if len(s.commonCfg.SharedKey) > 0 {
-		return hashCombineSocketKeys(
-			timeMixer,
-			s.commonCfg.SharedKey,
-		)[:32]
-	}
-	return hashCombineSocketKeys(
-		timeMixer,
-		"DEFAULT VERIFY KEY",
-	)[:32]
-}
-
 func (s socketVerification) setServerConfigRespond(
 	hd *http.Header, w http.ResponseWriter) {
 	hd.Add("X-Heartbeat", s.heartbeat)
@@ -130,24 +114,41 @@ func (s socketVerification) setServerConfigRespond(
 	w.Write(s.configRspBody)
 }
 
+type socketVerificationKeyParameters struct {
+	Mixer         []byte
+	Salt          []byte
+	Cost          int
+	Size          int
+	SocketKeySize int
+}
+
+func (s socketVerification) createSharedKeyClientParameters(
+	r *http.Request,
+) ([]byte, error) {
+	p := socketVerificationKeyParameters{
+		Mixer:         s.keyMixerPublicEntropy(r),
+		Salt:          s.commonCfg.SharedKeyHash.Salt[:],
+		Cost:          s.commonCfg.SharedKeyHash.Cost,
+		Size:          s.commonCfg.SharedKeyHash.Size,
+		SocketKeySize: socketCipherKeyLength,
+	}
+	return json.Marshal(p)
+}
+
 func (s socketVerification) Get(
 	w *ResponseWriter, r *http.Request, l log.Logger) error {
 	hd := w.Header()
+	if keyParams, err := s.createSharedKeyClientParameters(r); err != nil {
+		return err
+	} else {
+		hd.Add("X-Key", string(base64.RawStdEncoding.EncodeToString(keyParams)))
+	}
 	key := r.Header.Get("X-Key")
 	if len(key) <= 0 {
 		if len(s.commonCfg.SharedKey) <= 0 {
-			hd.Add("X-Key", base64.StdEncoding.EncodeToString(s.mixerKey(r)))
 			s.setServerConfigRespond(&hd, w)
 			return nil
 		}
-		// Do not reveal a SharedKey derived value before authentication,
-		// it would allow offline guessing of the SharedKey. The client
-		// only needs a non-empty placeholder at this stage
-		placeholder := make([]byte, 64)
-		if _, rErr := rand.Read(placeholder); rErr != nil {
-			return ErrSocketUnableToGenerateKey
-		}
-		hd.Add("X-Key", base64.StdEncoding.EncodeToString(placeholder))
 		return ErrSocketInvalidAuthKey
 	}
 	if len(key) > 64 {
@@ -160,11 +161,9 @@ func (s socketVerification) Get(
 	if decodedKeyErr != nil {
 		return NewError(http.StatusBadRequest, decodedKeyErr.Error())
 	}
-	authKey := s.authKey(r)
-	if !hmac.Equal(authKey, decodedKey) {
+	if !s.commonCfg.SharedKeyHash.Compare(decodedKey) {
 		return ErrSocketAuthFailed
 	}
-	hd.Add("X-Key", base64.StdEncoding.EncodeToString(s.mixerKey(r)))
 	s.setServerConfigRespond(&hd, w)
 	return nil
 }

@@ -15,27 +15,6 @@
 // You should have received a copy of the GNU Affero General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-/**
- * Generate HMAC 512 of given data
- *
- * @param {Uint8Array} secret Secret key
- * @param {Uint8Array} data Data to be HMAC'ed
- */
-export async function hmac512(secret, data) {
-  const key = await window.crypto.subtle.importKey(
-    "raw",
-    secret,
-    {
-      name: "HMAC",
-      hash: { name: "SHA-512" },
-    },
-    false,
-    ["sign", "verify"],
-  );
-
-  return window.crypto.subtle.sign(key.algorithm, key, data);
-}
-
 export const GCMNonceSize = 12;
 export const GCMKeyBitLen = 128;
 
@@ -115,4 +94,32 @@ export function increaseNonce(nonce) {
   }
 
   return nonce;
+}
+
+/**
+ * Generate a hash if given data with PBKDF2
+ *
+ * @param {Uint8Array} data Data to hash
+ * @param {Uint8Array} salt Salt used to hash
+ * @param {Integer} cost Cost of the generation
+ * @param {Integer} size Size of the resulting hash
+ */
+export async function pbkdf2(data, salt, cost, size) {
+  const key = await window.crypto.subtle.importKey(
+    "raw",
+    data,
+    "PBKDF2",
+    false,
+    ["deriveBits"],
+  );
+  return await window.crypto.subtle.deriveBits(
+    {
+      name: "PBKDF2",
+      hash: "SHA-512",
+      salt: salt,
+      iterations: cost,
+    },
+    key,
+    size * 8,
+  );
 }

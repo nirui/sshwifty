@@ -23,6 +23,7 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha512"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -71,11 +72,12 @@ type socket struct {
 	socketBufferPool *command.BufferPool
 }
 
-func hashCombineSocketKeys(addedKey string, privateKey string) []byte {
+func hashCombineSocketKeys(addedEntropy string, privateKey string) []byte {
 	h := hmac.New(sha512.New, []byte(privateKey))
-
-	h.Write([]byte(addedKey))
-
+	n, err := h.Write([]byte(addedEntropy))
+	if err != nil || n != len(addedEntropy) {
+		panic("Failed to generate HMAC")
+	}
 	return h.Sum(nil)
 }
 
@@ -184,7 +186,13 @@ func (s socket) increaseNonce(nonce []byte) {
 	}
 }
 
+const socketCipherKeyLength = 24 // Selects a AES-192 cipher
+
 func (s socket) createCipher(key []byte) (cipher.AEAD, cipher.AEAD, error) {
+	if len(key) != socketCipherKeyLength {
+		panic("Unexpected cipher key size")
+	}
+
 	readCipher, readCipherErr := aes.NewCipher(key)
 	if readCipherErr != nil {
 		return nil, nil, readCipherErr
@@ -210,20 +218,43 @@ func (s socket) createCipher(key []byte) (cipher.AEAD, cipher.AEAD, error) {
 	return gcmRead, gcmWrite, nil
 }
 
-func (s socket) mixerKey(r *http.Request) []byte {
-	return hashCombineSocketKeys(
-		r.UserAgent(), s.commonCfg.SharedKey+"+"+s.commonCfg.HostName)
+func (s socket) keyMixerPublicEntropy(r *http.Request) []byte {
+	return hashCombineSocketKeys(r.UserAgent(), s.commonCfg.HostName)
 }
 
 const keyTimeTruncater = 100
 
-func (s socket) buildCipherKey(r *http.Request) [16]byte {
-	key := [16]byte{}
-	copy(key[:], hashCombineSocketKeys(
-		strconv.FormatInt(time.Now().Unix()/keyTimeTruncater, 10),
-		string(s.mixerKey(r))+"+"+s.commonCfg.SharedKey,
-	))
-	return key
+func (s socket) getTimedKey() string {
+	return strconv.FormatInt(time.Now().Unix()/keyTimeTruncater, 10)
+}
+
+var (
+	ErrSocketGeneratedCipherKeyTooShort = errors.New(
+		"unable to generate sufficiently long cipher key")
+)
+
+// buildCipherKey builds a formal key used for encrypt and decrypt websocket
+// messages. The generated key MUST NOT be transmitted out
+func (s socket) buildCipherKey(
+	r *http.Request,
+) (key [socketCipherKeyLength]byte, err error) {
+	cipherKey := configuration.SharedKey(
+		s.commonCfg.SharedKey.WithDefault() + "+" +
+			s.getTimedKey() + "+" +
+			string(s.keyMixerPublicEntropy(r)),
+	)
+	var h configuration.PasswordHash
+	h, err = cipherKey.PasswordHash(
+		s.commonCfg.SharedKeyHash.Salt,
+		socketCipherKeyLength,
+	)
+	if err != nil {
+		return
+	}
+	if copy(key[:], h.Hash()) != socketCipherKeyLength {
+		err = ErrSocketGeneratedCipherKeyTooShort
+	}
+	return
 }
 
 const (
@@ -281,7 +312,11 @@ func (s socket) Get(
 			"Unable to send server nonce to client: %s", nonceSendErr.Error()))
 	}
 
-	cipherKey := s.buildCipherKey(r)
+	cipherKey, cipherKeyErr := s.buildCipherKey(r)
+	if cipherKeyErr != nil {
+		return NewError(http.StatusInternalServerError, fmt.Sprintf(
+			"Unable to create cipher key: %s", cipherKeyErr.Error()))
+	}
 	readCipher, writeCipher, cipherCreationErr := s.createCipher(cipherKey[:])
 	if cipherCreationErr != nil {
 		return NewError(http.StatusInternalServerError, fmt.Sprintf(

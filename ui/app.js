@@ -22,6 +22,7 @@ import { Colors as ControlColors } from "./commands/color.js";
 import { Commands } from "./commands/commands.js";
 import { Controls } from "./commands/controls.js";
 import { Presets } from "./commands/presets.js";
+import * as common from "./commands/common.js";
 import * as ssh from "./commands/ssh.js";
 import * as telnet from "./commands/telnet.js";
 import "./common.css";
@@ -69,6 +70,15 @@ const mainTemplate = `
 const socksInterface = "/sshwifty/socket";
 const socksVerificationInterface = socksInterface + "/verify";
 const socksKeyTimeTruncater = 100 * 1000;
+const socksDefaultKey = "DEFAULT VERIFY KEY";
+const socksKeySize = 24;
+const socksMaxAuthRetries = 5;
+const socksDefaultPBKDF2Salt = String.fromCharCode.apply(
+  null,
+  new Uint8Array(16),
+); // Default salt is 16 zeros
+const socksDefaultPBKDF2Cost = 600000;
+const socksDefaultPBKDF2KeyLen = 32;
 
 function startApp(rootEl) {
   const pageTitle = document.title;
@@ -81,13 +91,53 @@ function startApp(rootEl) {
     ).toString();
   }
 
-  async function buildSocketKey(privateKey) {
-    return new Uint8Array(
-      await cipher.hmac512(
-        stream.buildBufferFromString(privateKey),
-        stream.buildBufferFromString(getCurrentKeyMixer()),
+  function parseServerKeyParameters(input) {
+    const p = JSON.parse(atob(input));
+    return {
+      mixer: p.Mixer ? atob(p.Mixer) : "",
+      salt: p.Salt ? atob(p.Salt) : "",
+      cost: p.Cost > 0 ? p.Cost : 0,
+      size: p.Size > 0 ? p.Size : 0,
+      socketKeySize: p.SocketKeySize > 0 ? p.SocketKeySize : 0,
+    };
+  }
+
+  function buildDefaultKeyParameters(input) {
+    return {
+      mixer: "",
+      salt: socksDefaultPBKDF2Salt,
+      cost: socksDefaultPBKDF2Cost,
+      size: socksDefaultPBKDF2KeyLen,
+      socketKeySize: socksKeySize,
+    };
+  }
+
+  function isDefaultKeySalt(salt) {
+    return socksDefaultPBKDF2Salt === salt;
+  }
+
+  function selectSocketKey(privateKey) {
+    return privateKey.length > 0 ? privateKey : socksDefaultKey;
+  }
+
+  async function buildCheckKey(privateKey, keyOptions) {
+    return await cipher.pbkdf2(
+      common.strToBinary(privateKey),
+      common.strToBinary(keyOptions.salt),
+      keyOptions.cost,
+      keyOptions.size,
+    );
+  }
+
+  async function buildSocketKey(privateKey, keyOptions) {
+    return await cipher.pbkdf2(
+      common.strToBinary(
+        privateKey + "+" + getCurrentKeyMixer() + "+" + keyOptions.mixer,
       ),
-    ).slice(0, 16);
+      common.strToBinary(keyOptions.salt),
+      keyOptions.cost,
+      keyOptions.socketKeySize,
+    );
   }
 
   new Vue({
@@ -110,7 +160,7 @@ function startApp(rootEl) {
             ? window.location.hash.slice(1, window.location.hash.length)
             : "",
         page: "loading",
-        key: "",
+        key: {},
         serverMessage: "",
         presetData: {
           presets: new Presets([]),
@@ -189,21 +239,11 @@ function startApp(rootEl) {
       isErrored() {
         return this.authErr.length > 0 || this.loadErr.length > 0;
       },
-      async getSocketAuthKey(privateKey) {
-        const enc = new TextEncoder(),
-          rTime = Number(Math.trunc(new Date().getTime() / 100000));
-
-        var finalKey = "";
-
-        if (privateKey.length <= 0) {
-          finalKey = "DEFAULT VERIFY KEY";
-        } else {
-          finalKey = privateKey;
-        }
-
-        return new Uint8Array(
-          await cipher.hmac512(enc.encode(finalKey), enc.encode(rTime)),
-        ).slice(0, 32);
+      async getSocketCheckKey(privateKey, keyOptions) {
+        return await buildCheckKey(selectSocketKey(privateKey), keyOptions);
+      },
+      async getSocketSocketKey(privateKey, keyOptions) {
+        return await buildSocketKey(selectSocketKey(privateKey), keyOptions);
       },
       buildBackendSocketURLs() {
         return {
@@ -235,39 +275,59 @@ function startApp(rootEl) {
         );
         this.page = "app";
       },
-      async doAuth(privateKey) {
-        let result = await this.requestAuth(privateKey);
-
-        if (result.key) {
-          this.key = result.key;
+      async requestAuth(privateKey, keyOptions) {
+        let headers = {};
+        let checkKey;
+        if (Object.keys(keyOptions).length > 0) {
+          checkKey = await this.getSocketCheckKey(privateKey, keyOptions);
+        } else {
+          checkKey = await this.getSocketCheckKey(
+            privateKey,
+            buildDefaultKeyParameters(),
+          );
         }
-
-        return result;
-      },
-      async requestAuth(privateKey) {
-        let authKey =
-          !privateKey || !this.key
-            ? null
-            : await this.getSocketAuthKey(privateKey);
-
-        let h = await xhr.get(socksVerificationInterface, {
-          "X-Key": authKey
-            ? btoa(String.fromCharCode.apply(null, authKey))
-            : "",
-        });
-
-        let serverDate = h.getResponseHeader("Date");
-
+        headers["X-Key"] = checkKey
+          ? btoa(String.fromCharCode.apply(null, new Uint8Array(checkKey)))
+          : "";
+        const h = await xhr.get(socksVerificationInterface, headers);
+        const serverDate = h.getResponseHeader("Date");
         return {
           result: h.status,
-          key: h.getResponseHeader("X-Key"),
+          key: parseServerKeyParameters(h.getResponseHeader("X-Key")),
           timeout: h.getResponseHeader("X-Timeout"),
           heartbeat: h.getResponseHeader("X-Heartbeat"),
           date: serverDate ? new Date(serverDate) : null,
-          data: h.responseText,
           onlyAllowPresetRemotes:
             h.getResponseHeader("X-OnlyAllowPresetRemotes") === "yes",
+          data: h.responseText,
         };
+      },
+      isKeyInitialized() {
+        return Object.keys(this.key).length > 0;
+      },
+      async doAuth(privateKey) {
+        let e;
+        for (let i = 0; socksMaxAuthRetries > i; i++) {
+          try {
+            const retry = !this.isKeyInitialized();
+            const result = await this.requestAuth(privateKey, this.key);
+            this.key = result.key;
+            if (
+              retry &&
+              result.result !== 200 &&
+              isDefaultKeySalt(result.key.salt)
+            ) {
+              continue;
+            }
+            return result;
+          } catch (err) {
+            e = err;
+          }
+        }
+        if (e) {
+          throw e;
+        }
+        throw new Error("Unable to obtain authentication parameters");
       },
       async tryInitialAuth() {
         try {
@@ -309,7 +369,6 @@ function startApp(rootEl) {
               this.executeHomeApp(result, {
                 async fetch() {
                   let result = await self.doAuth("");
-
                   if (result.result !== 200) {
                     throw new Error(
                       "Unable to fetch key from remote, unexpected " +
@@ -317,8 +376,7 @@ function startApp(rootEl) {
                         result.result,
                     );
                   }
-
-                  return await buildSocketKey(atob(result.key) + "+");
+                  return await self.getSocketSocketKey("", self.key);
                 },
               });
               break;
@@ -352,7 +410,6 @@ function startApp(rootEl) {
               this.executeHomeApp(result, {
                 async fetch() {
                   let result = await self.doAuth(passphrase);
-
                   if (result.result !== 200) {
                     throw new Error(
                       "Unable to fetch key from remote, unexpected " +
@@ -360,10 +417,7 @@ function startApp(rootEl) {
                         result.result,
                     );
                   }
-
-                  return await buildSocketKey(
-                    atob(result.key) + "+" + passphrase,
-                  );
+                  return await self.getSocketSocketKey(passphrase, self.key);
                 },
               });
               break;

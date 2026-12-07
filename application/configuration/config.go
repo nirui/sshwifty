@@ -33,7 +33,7 @@ import (
 // Configuration contains configuration of the application
 type Configuration struct {
 	HostName               string
-	SharedKey              string
+	SharedKey              SharedKey
 	DialTimeout            time.Duration
 	Socks5                 string
 	Socks5User             string
@@ -144,6 +144,13 @@ func (c Configuration) verifyPreset(
 
 // Verify verifies current setting
 func (c Configuration) Verify() error {
+	if _, err := c.SharedKey.PasswordHashWithDefaultSalt(); err != nil {
+		return fmt.Errorf(
+			"unable to generate hash for given SharedKey %q: %s",
+			c.SharedKey,
+			err,
+		)
+	}
 	if err := c.Hooks.verify(); err != nil {
 		return fmt.Errorf("invalid Hook settings: %s", err)
 	}
@@ -232,9 +239,14 @@ func (c Configuration) getPinnedSSHFingerprints() SSHHostFingerprints {
 
 // Common returns common settings
 func (c Configuration) Common() Common {
+	hash, err := c.SharedKey.PasswordHashWithDefaultSalt()
+	if err != nil {
+		panic(fmt.Errorf("unable to create hash for SharedKey: %s", err))
+	}
 	return Common{
 		HostName:               c.HostName,
 		SharedKey:              c.SharedKey,
+		SharedKeyHash:          hash,
 		Dialer:                 c.Dialer(),
 		DialTimeout:            c.DialTimeout,
 		Presets:                c.Presets,

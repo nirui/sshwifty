@@ -178,7 +178,7 @@ func (f commonInput) concretize() (Configuration, error) {
 	}
 	return Configuration{
 		HostName:  f.HostName,
-		SharedKey: f.SharedKey,
+		SharedKey: SharedKey(f.SharedKey),
 		DialTimeout: time.Duration(setZeroUintToDefault(
 			f.DialTimeout,
 			5,
