@@ -532,6 +532,22 @@ And if that's not enough, connect a physical keyboard through Bluetooth or OTA
 could be a better alternative. This way you can type as if you're using a
 computer console.
 
+### Why I'm getting error "Unable to initialize client application: Error: server key parameters must not be empty"
+
+As reported by [@flowcool] in issue [#214], some reverse-proxies, such as
+Traefik with `errors` middleware enabled, might capture and replace backend
+error respond with one of it's own.
+
+Sshwifty front-end rely on HTTP error code as well as the data carried by it's
+original error page to determine it's login state. If the original error page is
+replaced, the data needed by Sshwifty will become invalid.
+
+Please make sure the reverse-proxy don't replace the error pages returned by
+Sshwifty server, and this problem should go away.
+
+[@flowcool]: https://github.com/flowcool
+[#214]: https://github.com/nirui/sshwifty/issues/214
+
 ## Credits
 
 - Thanks to [Ryan Fortner](https://github.com/ryanfortner) for the grammar fix
