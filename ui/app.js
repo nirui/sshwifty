@@ -77,7 +77,7 @@ const socksDefaultPBKDF2Salt = String.fromCharCode.apply(
   null,
   new Uint8Array(16),
 ); // Default salt is 16 zeros
-const socksDefaultPBKDF2Cost = 600000;
+const socksDefaultPBKDF2Cost = 300000;
 const socksDefaultPBKDF2KeyLen = 32;
 
 function startApp(rootEl) {
