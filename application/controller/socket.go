@@ -186,7 +186,7 @@ func (s socket) increaseNonce(nonce []byte) {
 	}
 }
 
-const socketCipherKeyLength = 24 // Selects a AES-192 cipher
+const socketCipherKeyLength = 32 // Selects a AES-256 cipher
 
 func (s socket) createCipher(key []byte) (cipher.AEAD, cipher.AEAD, error) {
 	if len(key) != socketCipherKeyLength {

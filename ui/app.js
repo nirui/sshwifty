@@ -71,7 +71,7 @@ const socksInterface = "/sshwifty/socket";
 const socksVerificationInterface = socksInterface + "/verify";
 const socksKeyTimeTruncater = 100 * 1000;
 const socksDefaultKey = "DEFAULT VERIFY KEY";
-const socksKeySize = 24;
+const socksKeySize = 32;
 const socksMaxAuthRetries = 5;
 const socksDefaultPBKDF2Salt = String.fromCharCode.apply(
   null,
