@@ -92,6 +92,9 @@ function startApp(rootEl) {
   }
 
   function parseServerKeyParameters(input) {
+    if (!input || input.length <= 0) {
+      throw new Error("server key parameters must not be empty");
+    }
     const p = JSON.parse(atob(input));
     return {
       mixer: p.Mixer ? atob(p.Mixer) : "",
@@ -294,8 +297,8 @@ function startApp(rootEl) {
         return {
           result: h.status,
           key: parseServerKeyParameters(h.getResponseHeader("X-Key")),
-          timeout: h.getResponseHeader("X-Timeout"),
-          heartbeat: h.getResponseHeader("X-Heartbeat"),
+          timeout: parseInt(xhr.getResponseHeader(h, "X-Timeout", "0"), 10),
+          heartbeat: parseInt(xhr.getResponseHeader(h, "X-Heartbeat", "0"), 10),
           date: serverDate ? new Date(serverDate) : null,
           onlyAllowPresetRemotes:
             h.getResponseHeader("X-OnlyAllowPresetRemotes") === "yes",

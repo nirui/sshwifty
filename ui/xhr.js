@@ -52,3 +52,11 @@ export function get(url, headers) {
 export function options(url, headers) {
   return send("OPTIONS", url, headers);
 }
+
+export function getResponseHeader(r, header, def) {
+  let h = r.getResponseHeader(header);
+  if (!h || h.length <= 0) {
+    h = def;
+  }
+  return h;
+}
