@@ -75,15 +75,14 @@ func (f *SSHHostFingerprints) Get(hostAny ...string) (SSHFingerprints, bool) {
 func isSupportedSSHFingerprint(fingerprint string) bool {
 	beforeCut, afterCut, found := strings.Cut(fingerprint, ":")
 	if !found {
-		return found
+		return false
 	}
 	switch strings.ToUpper(beforeCut) {
 	case "SHA256":
-		fallthrough
-	case "MD5":
+		// Fall out
 	default:
 		return false
 	}
-	_, err := base64.StdEncoding.DecodeString(afterCut)
+	_, err := base64.RawStdEncoding.DecodeString(afterCut)
 	return err == nil
 }
