@@ -148,6 +148,27 @@ const killAllProc = () => {
   });
 };
 
+const manifestCrossoriginPlugin = {
+  apply(compiler) {
+    compiler.hooks.compilation.tap('ManifestCrossoriginPlugin', (
+      compilation,
+    ) => {
+      HtmlWebpackPlugin.getHooks(compilation).alterAssetTagGroups.tapAsync(
+        'ManifestCrossoriginPlugin',
+        (data, cb) => {
+          // Find the manifest link tag in headTags and add the attribute
+          data.headTags.forEach((tag) => {
+            if (tag.tagName === 'link' && tag.attributes.rel === 'manifest') {
+              tag.attributes.crossorigin = 'use-credentials';
+            }
+          });
+          cb(null, data);
+        }
+      );
+    });
+  }
+};
+
 process.on("exit", killAllProc);
 
 export default {
@@ -462,6 +483,7 @@ export default {
         minSizeReduce: 1.5
       }));
       plugins.push(new CleanWebpackPlugin());
+      plugins.push(manifestCrossoriginPlugin);
     }
     return plugins;
   })(),
