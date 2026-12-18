@@ -92,9 +92,6 @@ func (c Configuration) verifyPinnedSSHFingerprint(
 	hosts string,
 	fingerprint string,
 ) error {
-	if !isSupportedSSHFingerprint(fingerprint) {
-		return fmt.Errorf("%q is not an acceptable fingerprint", fingerprint)
-	}
 	for host := range strings.SplitSeq(hosts, ",") {
 		h, _, valid := GetValidHostName(host, SSHOmitPort)
 		if valid {
@@ -102,6 +99,12 @@ func (c Configuration) verifyPinnedSSHFingerprint(
 			continue
 		}
 		return fmt.Errorf("%q is not an acceptable hostname", host)
+	}
+	for fingerprint := range strings.SplitSeq(fingerprint, ",") {
+		if isSupportedSSHFingerprint(fingerprint) {
+			continue
+		}
+		return fmt.Errorf("%q is not an acceptable fingerprint", fingerprint)
 	}
 	return nil
 }
@@ -217,20 +220,22 @@ func (c Configuration) hookSettings() HookSettings {
 
 func (c Configuration) getPinnedSSHFingerprints() SSHHostFingerprints {
 	fps := make(SSHHostFingerprints, len(c.PinnedSSHFingerprints))
-	for hosts, fingerprint := range c.PinnedSSHFingerprints {
-		if !isSupportedSSHFingerprint(fingerprint) {
-			panic("invalid SSH pinned fingerprint")
-		}
+	for hosts, fingerprints := range c.PinnedSSHFingerprints {
 		for host := range strings.SplitSeq(hosts, ",") {
 			h, portOmitted, valid := GetValidHostName(host, SSHOmitPort)
 			if !valid {
 				panic("invalid SSH pinned host")
 			}
-			fps.add(fingerprint, h)
-			// Add the host:port format as well just be safe. The command.SSH
-			// uses the `host:port` format for hostname
-			if portOmitted {
-				fps.add(fingerprint, net.JoinHostPort(h, SSHOmitPortStr))
+			for fingerprint := range strings.SplitSeq(fingerprints, ",") {
+				if !isSupportedSSHFingerprint(fingerprint) {
+					panic("invalid SSH pinned fingerprint")
+				}
+				fps.add(fingerprint, h)
+				// Add the host:port format as well just be safe. The
+				// command.SSH uses the `host:port` format for hostname
+				if portOmitted {
+					fps.add(fingerprint, net.JoinHostPort(h, SSHOmitPortStr))
+				}
 			}
 		}
 	}

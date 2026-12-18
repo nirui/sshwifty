@@ -29,8 +29,8 @@ func (f *SSHHostFingerprints) register(
 	host string,
 ) bool {
 	old, has := (*f)[host]
-	if has {
-		return false
+	if !has {
+		old = make(SSHFingerprints, 1)
 	}
 	if old.Has(pubKeyFingerprint) {
 		return false
