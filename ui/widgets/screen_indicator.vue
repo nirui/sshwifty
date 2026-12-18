@@ -19,20 +19,23 @@
 
 <template>
   <div
-    v-if="indicator.message.length > 0"
     class="screen-error"
     :class="[ 'screen-error-level-' + indicator.level ]"
   >
-    {{ indicator.message }}
+    <component
+      :is="indicator.component"
+      v-bind="indicator.props"
+      @updated="updated"
+    />
     <ul
-      v-if="indicator.actions && indicator.actions.length > 0"
+      v-if="indicator.actions.length > 0"
       class="screen-error-options lst-nostyle"
     >
       <li
         v-for="(action, aIdx) in indicator.actions"
         :key="aIdx"
         class="screen-error-option"
-        @click="click(action, indicator.uid)"
+        @click="actionClick(action, indicator.uid)"
       >
         {{ actionTitle(action) }}
       </li>
@@ -42,6 +45,7 @@
 
 <script>
 import "./screen_indicator.css";
+import DefaultTextIndicator from "./screen_indicator_default.vue";
 
 export class Action {
   constructor(title, action) {
@@ -55,9 +59,10 @@ export class Action {
 }
 
 export class Indicator {
-  constructor(uid, message, level, actions) {
+  constructor(uid, component, props, level, actions) {
     this.uid = uid;
-    this.message = message;
+    this.component = component;
+    this.props = props;
     this.level = level;
     this.actions = actions && actions.length > 0 ? actions : [];
   }
@@ -67,6 +72,18 @@ export class Indicator {
       this.actions[i].do(this.uid, false);
     }
   }
+}
+
+export function defaultIndicator(uid, title, level, actions) {
+  return new Indicator(
+    uid,
+    DefaultTextIndicator,
+    {
+      title: title,
+    },
+    level,
+    actions,
+  );
 }
 
 export class Indicators {
@@ -132,16 +149,30 @@ export default {
     indicator: {
       type: Indicator,
       default: () => {
-        return new Indicator("", "", "", []);
+        return defaultIndicator("", "", "", []);
       },
     },
+  },
+  watch: {
+    indicator: {
+      handler() {
+        this.updated();
+      },
+      deep: true,
+    },
+  },
+  updated: function() {
+    this.updated();
   },
   methods: {
     actionTitle(actions) {
       return actions.title;
     },
-    click(actions, uid) {
+    actionClick(actions, uid) {
       return actions.do(uid, true);
+    },
+    updated() {
+      this.$emit("updated");
     },
   },
 }

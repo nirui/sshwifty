@@ -96,6 +96,8 @@
         </div>
       </div>
     </div>
+
+    <div id="console-popup"></div>
   </div>
 </template>
 
@@ -106,16 +108,10 @@ import { WebLinksAddon } from "@xterm/addon-web-links";
 import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { WebglAddon } from "@xterm/addon-webgl";
 import { FitAddon } from "@xterm/addon-fit";
-import { 
-  ClipboardAddon,
-  Base64 as ClipboardBase64
-} from "@xterm/addon-clipboard";
+import { XTermClipboardAddon } from "./screen_console_term_clip.js";
 import { isNumber } from "../commands/common.js";
 import { consoleScreenKeys } from "./screen_console_keys.js";
-import { 
-  Action as IndicatorAction,
-  Indicator as Indicator,
-} from "./screen_indicator.vue";
+import * as indicator from "./screen_indicator.vue";
 
 import "./screen_console.css";
 import "@xterm/xterm/css/xterm.css";
@@ -149,143 +145,6 @@ function webglSupported() {
   } catch(e) {
   }
   return false;
-}
-
-const termClipboardWarningTimeout = 10000;
-const termClipboardWriteWarning = "Remote is requesting to copy content to " +
-  "your system's clipboard. Do you want to grant the permission?";
-const termClipboardAlwaysWriteWarning = "Clipboard requests from the remote " +
-  "is always accepted into the clipboard of your system";
-
-class CustomClipboardProvider {
-  constructor(indicatorMsg) {
-    this.cached = "";
-    this.alwaysAllowed = false;
-    this.indicatorShown = false;
-    this.indicatorMsg = indicatorMsg;
-  }
-
-  readText(selection) {
-    // Only allow in-browser clipboard sharing. If user needs to import data
-    // from their system clipboard, they can do that with Control+Shift+V
-    return this.cached;
-  }
-
-  showAlwaysAllowIndicator() {
-    const INDICATOR_CLIPBOARD_ALWAYS_WRITE_WARNING = "CLIPBOARD_ALWAYS_WRITE"
-    const self = this;
-    const clearIndicator = () => {
-        self.indicatorMsg.dismiss(INDICATOR_CLIPBOARD_ALWAYS_WRITE_WARNING);
-    };
-    self.indicatorMsg.send(
-      new Indicator(
-        INDICATOR_CLIPBOARD_ALWAYS_WRITE_WARNING,
-        termClipboardAlwaysWriteWarning,
-        "info",
-        [
-          new IndicatorAction(
-            "\u{2715} Stop allowing",
-            (uid, ok) => {
-              clearIndicator();
-              if (!ok) {
-                return;
-              }
-              self.alwaysAllowed = false;
-            }
-          ),
-        ]
-      ),
-    );
-  }
-
-  writeTextToSysClipboard(text) {
-    try {
-      return navigator.clipboard.writeText(text);
-    } catch (e) {
-      if (this.clipboardWriteErrorTimeout) {
-        return
-      }
-      const INDICATOR_CLIPBOARD_WRITE_ERROR = "CLIPBOARD_WRITE_ERROR";
-      this.indicatorMsg.send(
-        new Indicator(
-          INDICATOR_CLIPBOARD_WRITE_ERROR,
-          "unable to copy to clipboard: " + e,
-          "error",
-          []
-        ),
-      );
-      const self = this;
-      self.clipboardWriteErrorTimeout = setTimeout(() => {
-        self.indicatorMsg.dismiss(INDICATOR_CLIPBOARD_WRITE_ERROR);
-        self.clipboardWriteErrorTimeout = null;
-      }, termClipboardWarningTimeout)
-    }
-  }
-
-  writeTextToMemClipboard(text) {
-    this.cached = text;
-    if (this.indicatorShown) {
-      return;
-    }
-    const INDICATOR_CLIPBOARD_WRITE_WARNING = "CLIPBOARD_WRITE_WARNING";
-    const self = this;
-    self.indicatorShown = true;
-    const clearIndicator = () => {
-      if (!self.indicatorShown) {
-        return;
-      }
-      self.indicatorMsg.dismiss(INDICATOR_CLIPBOARD_WRITE_WARNING);
-      self.indicatorShown = false;
-    };
-    const copyCached = () => {
-      self.writeTextToSysClipboard(self.cached);
-      self.cached = "";
-    };
-    self.indicatorMsg.send(
-      new Indicator(
-        INDICATOR_CLIPBOARD_WRITE_WARNING,
-        termClipboardWriteWarning,
-        "warning",
-        [
-          new IndicatorAction(
-            "\u{2297} Don't copy",
-            (uid, ok) => {
-              clearIndicator();
-            }
-          ),
-          new IndicatorAction(
-            "\u{2398} Allow and copy once",
-            (uid, ok) => {
-              clearIndicator();
-              if (!ok) {
-                return;
-              }
-              copyCached();
-            }
-          ),
-          new IndicatorAction(
-            "Allow for this session",
-            (uid, ok) => {
-              clearIndicator();
-              if (!ok) {
-                return;
-              }
-              self.alwaysAllowed = true;
-              self.showAlwaysAllowIndicator();
-              copyCached();
-            },
-          ),
-        ]
-      ),
-    );
-  }
-
-  writeText(selection, text) {
-    if (this.alwaysAllowed) {
-      return this.writeTextToSysClipboard(text);
-    }
-    return this.writeTextToMemClipboard(text);
-  }
 }
 
 class Term {
@@ -395,12 +254,7 @@ class Term {
     this.term.loadAddon(this.fit);
     this.term.loadAddon(new WebLinksAddon());
     this.term.loadAddon(new Unicode11Addon());
-    this.term.loadAddon(
-      new ClipboardAddon(
-        new ClipboardBase64(),
-        new CustomClipboardProvider(indicatorMsg),
-      )
-    );
+    this.term.loadAddon(new XTermClipboardAddon(indicatorMsg));
     try {
       if (webglSupported()) {
         this.term.loadAddon(new WebglAddon());
@@ -571,7 +425,6 @@ export default {
         if (!this.active) {
           return;
         }
-
         this.fit();
       },
       deep: true,
@@ -581,7 +434,6 @@ export default {
         if (!this.active) {
           return;
         }
-
         this.fit();
       },
       deep: true,
@@ -640,7 +492,7 @@ export default {
       root.innerHTML = "";
       const INDICATOR_ID_TYPE_FACE_ERR = "TYPE_FACE_ERR";
       indicatorMsg.send(
-        new Indicator(
+        indicator.defaultIndicator(
           INDICATOR_ID_TYPE_FACE_ERR,
           termTypeFaceLoadError,
           "warning",
@@ -688,7 +540,9 @@ export default {
       this.term.destroy();
     },
     fit() {
-      this.term.refit();
+      this.$nextTick(function() {
+        this.term.refit();
+      });
     },
     activate() {
       this.term.focus();

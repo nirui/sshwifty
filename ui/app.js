@@ -187,6 +187,10 @@ function startApp(rootEl) {
               this.height = height;
             },
           },
+          updater: false,
+          update() {
+            this.updater = !this.updater;
+          },
         },
         viewPortUpdaters: {
           width: 0,

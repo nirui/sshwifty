@@ -37,6 +37,7 @@
           v-for="(indicator, idx) in screenInfo.indicators.indicators"
           :key="indicator.uid"
           :indicator="indicator"
+          @updated="indicatorUpdated"
         />
       </div>
 
@@ -80,10 +81,7 @@ export default {
       type: Array,
       default: () => [],
     },
-    viewPort: {
-      type: Object,
-      default: () => {},
-    },
+    viewPort: Object,
   },
   methods: {
     getComponent(ui) {
@@ -99,6 +97,11 @@ export default {
     },
     indicationDismissed(index, indicatorUID) {
       this.$emit("indicationDismissed", index, indicatorUID);
+    },
+    indicatorUpdated() {
+      this.$nextTick(function() {
+        this.viewPort.update();
+      });
     },
     updated(index) {
       this.$emit("updated", index);

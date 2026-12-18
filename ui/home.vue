@@ -152,7 +152,7 @@ import TabWindow from "./widgets/tab_window.vue";
 import Screens from "./widgets/screens.vue";
 import { 
   Indicators as ScreenIndicators,
-  Indicator as ScreenIndicator,
+  defaultIndicator,
 } from "./widgets/screen_indicator.vue";
 
 import * as home_socket from "./home_socketctl.js";
@@ -549,7 +549,7 @@ export default {
       this.clearIndicator(index);
       this.tabIndicate(
         index,
-        new ScreenIndicator("STOPPED", "" + reason, "error", []),
+        defaultIndicator("STOPPED", "" + reason, "error", []),
       );
     },
   },

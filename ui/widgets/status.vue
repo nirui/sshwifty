@@ -150,6 +150,7 @@ import "./status.css";
 
 import Window from "./window.vue";
 import Chart from "./chart.vue";
+import { bytesToStr } from "./common.js";
 
 export default {
   components: {
@@ -158,26 +159,8 @@ export default {
   },
   filters: {
     bytePerSecondString(n) {
-      const bNames = ["byte/s", "kib/s", "mib/s", "gib/s", "tib/s"];
-      let remain = n,
-        nUnit = bNames[0];
-
-      for (let i in bNames) {
-        nUnit = bNames[i];
-
-        if (remain < 1024) {
-          break;
-        }
-
-        remain /= 1024;
-      }
-
-      return (
-        Number(remain.toFixed(2)).toLocaleString() +
-        " <span>" +
-        nUnit +
-        "</span>"
-      );
+      const r = bytesToStr(n);
+      return r.Bytes + " <span>" + r.Unit + "/s</span>";
     },
     mSecondString(n) {
       if (n < 0) {

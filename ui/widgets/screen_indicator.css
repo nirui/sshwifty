@@ -53,6 +53,8 @@
   background-color: #17a;
 }
 
+#home-content > .screen .screen-error > .screen-error-title {}
+
 #home-content > .screen .screen-error > .screen-error-options {}
 
 #home-content >

@@ -1,0 +1,10 @@
+#home-content > .screen .screen-error .screen-error-clip-preview {
+    padding: 10px;
+    margin: 10px 0;
+    max-height: 100px;
+    background: rgba(0, 0, 0, 0.2);
+    box-shadow: inset 0 0 3px rgba(0, 0, 0, 0.1);
+    color: #fff;
+    font-size: 0.9em;
+    overflow: scroll;
+}
